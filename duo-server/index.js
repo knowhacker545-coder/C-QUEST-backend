@@ -54,9 +54,19 @@ wss.on('connection', ws => {
       broadcast(room, { type: 'chat', message });
     } else if (msg.type === 'startRace') {
       if (room.players.length !== 2) return send(ws, { type: 'error', message: 'Both players must be in the room.' });
-      room.race = { mode: msg.mode === 'syllabus' ? 'syllabus' : 'program', title: String(msg.title || 'Program challenge').slice(0, 80), status: 'running', startedAt: Date.now(), results: [], winner: null };
+      room.race = { mode: msg.mode === 'syllabus' ? 'syllabus' : 'program', challengeId: Math.max(1, Math.min(10000, Number(msg.challengeId) || 1)), title: String(msg.title || 'Program challenge').slice(0, 80), status: 'running', startedAt: Date.now(), results: [], winner: null };
       broadcast(room, { type: 'race', race: room.race });
       broadcast(room, { type: 'system', message: system(`${ws.playerName} started a ${room.race.mode} race!`) });
+    } else if (msg.type === 'submitCode') {
+      if (!room.race || room.race.status !== 'running' || room.race.mode !== 'program') return send(ws, { type: 'error', message: 'There is no active program race.' });
+      if (Number(msg.challengeId) !== Number(room.race.challengeId)) return send(ws, { type: 'error', message: 'This submission is for a different challenge.' });
+      if (msg.passed !== true) return send(ws, { type: 'error', message: 'The sample test has not passed yet.' });
+      if (room.race.results.some(r => r.name === ws.playerName && r.passed)) return send(ws, { type: 'error', message: 'Your correct submission is already recorded.' });
+      room.race.results.push({ name: ws.playerName, passed: true, submittedAt: Date.now() });
+      room.race.status = 'finished';
+      room.race.winner = ws.playerName;
+      broadcast(room, { type: 'race', race: room.race });
+      broadcast(room, { type: 'system', message: system(`Correct solution submitted! Winner: ${room.race.winner}`) });
     } else if (msg.type === 'finishRace') {
       if (!room.race || room.race.status !== 'running') return send(ws, { type: 'error', message: 'There is no active race.' });
       const progress = Math.max(0, Math.min(10000, Number(msg.progress) || 0));
